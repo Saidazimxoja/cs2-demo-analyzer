@@ -64,6 +64,7 @@ function renderReport(match) {
   const select = $('playerSelect');
   select.replaceChildren(new Option('Все игроки', ''), ...players.map((p) => new Option(`${p.name} (${p.mistakes})`, p.id)));
   renderMistakes();
+  renderChat();
   showTab('teams');
   $('report').hidden = false;
 }
@@ -232,6 +233,105 @@ function clipBox(m) {
   return box;
 }
 
+/* ---------- ИИ-ассистент ---------- */
+
+const SUGGESTIONS = ['Почему закончилось с таким счётом?', 'Кто сыграл лучше всех?', 'Над чем поработать каждой команде?'];
+const chats = new Map();
+
+function chatOf(match) {
+  if (!chats.has(match.id)) chats.set(match.id, { messages: [], pending: null, error: '' });
+  return chats.get(match.id);
+}
+
+function chatBlockedReason(match) {
+  if (match.sample) return 'Загрузите свою демку, чтобы задавать вопросы о матче.';
+  if (!ownerKey(match.id)) return 'Задавать вопросы может только тот, кто загрузил матч.';
+  if (!match.assistant) return 'Ассистент не настроен: на сервере не задан ключ API.';
+  return '';
+}
+
+function renderChat() {
+  const match = current;
+  const chat = chatOf(match);
+  const blocked = chatBlockedReason(match);
+  const bubble = (role, text) => el('div', `chat-msg ${role === 'user' ? 'user' : 'ai'}`, el('div', 'msg-text', text));
+  const nodes = [bubble('assistant', blocked || 'Спросите что-нибудь об этом матче: я вижу статистику, раунды и найденные ошибки.')];
+  if (!blocked && !chat.messages.length) {
+    nodes.push(el('div', 'chat-suggestions', ...SUGGESTIONS.map((text) => {
+      const button = el('button', 'team-filter-btn', text);
+      button.addEventListener('click', () => ask(text));
+      return button;
+    })));
+  }
+  nodes.push(...chat.messages.map((m) => bubble(m.role, m.content)));
+  if (chat.pending !== null) nodes.push(bubble('assistant', chat.pending || 'Думаю...'));
+  if (chat.error) nodes.push(el('p', 'upload-error', chat.error));
+  const box = $('chatMessages');
+  box.replaceChildren(...nodes);
+  box.scrollTop = box.scrollHeight;
+  $('chatInput').disabled = Boolean(blocked);
+  $('chatSend').disabled = Boolean(blocked) || chat.pending !== null;
+}
+
+async function* readLines(body) {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) if (line) yield JSON.parse(line);
+  }
+}
+
+async function ask(question) {
+  const match = current;
+  const chat = chatOf(match);
+  const text = question.trim();
+  if (!text || chat.pending !== null || chatBlockedReason(match)) return;
+  const refresh = () => { if (current === match) renderChat(); };
+  const history = [...chat.messages, { role: 'user', content: text }];
+  const before = chat.messages;
+  Object.assign(chat, { messages: history, pending: '', error: '' });
+  $('chatInput').value = '';
+  refresh();
+  let finished = false;
+  try {
+    const res = await fetch(`/api/matches/${match.id}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Owner-Key': ownerKey(match.id) },
+      body: JSON.stringify({ messages: history }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error);
+    for await (const event of readLines(res.body)) {
+      if (event.text) {
+        chat.pending += event.text;
+        refresh();
+      } else if (event.error) {
+        chat.error = event.error;
+      } else if (event.done) {
+        finished = true;
+      }
+    }
+    if (!finished && !chat.error) chat.error = 'Ответ оборвался. Попробуйте ещё раз.';
+  } catch (err) {
+    chat.error = err instanceof TypeError ? 'Связь с сервером прервалась. Попробуйте ещё раз.' : err.message;
+  }
+  const answer = chat.pending;
+  chat.pending = null;
+  if (answer.trim()) {
+    chat.messages = [...history, { role: 'assistant', content: answer }];
+  } else {
+    // Без ответа вопрос возвращается в поле ввода, чтобы его можно было повторить.
+    chat.messages = before;
+    chat.error ||= 'Ассистент не дал ответа. Попробуйте ещё раз.';
+    if (current === match && !$('chatInput').value) $('chatInput').value = text;
+  }
+  refresh();
+}
+
 /* ---------- Загрузка ---------- */
 
 function setUploading(text, percent = null) {
@@ -338,6 +438,10 @@ $('sampleBtn').addEventListener('click', async () => {
   history.pushState(null, '', location.pathname);
   await openSample();
   scrollToSection('dashboard');
+});
+$('chatForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  ask($('chatInput').value);
 });
 $('playerSelect').addEventListener('change', () => renderMistakes());
 $('fileInput').addEventListener('change', (e) => upload(e.target.files[0]));

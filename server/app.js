@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import path from 'node:path';
 import Fastify from 'fastify';
 import multipart from '@fastify/multipart';
@@ -11,6 +12,7 @@ import { Store } from './store.js';
 import { AnalysisQueue } from './queue.js';
 import { cleanup } from './cleanup.js';
 import { saveClip, saveDemo, UploadError } from './upload.js';
+import { Assistant, ChatError, parseMessages } from './assistant.js';
 import { sampleMatch } from './sample.js';
 
 const CSP = [
@@ -29,6 +31,8 @@ export async function buildApp(config, { logger = false } = {}) {
   await store.init();
   const queue = new AnalysisQueue(store, config, app.log);
 
+  const assistant = new Assistant(config, app.log);
+
   app.addHook('onSend', async (_req, reply) => {
     reply.header('Content-Security-Policy', CSP);
     reply.header('X-Content-Type-Options', 'nosniff');
@@ -42,8 +46,8 @@ export async function buildApp(config, { logger = false } = {}) {
   app.setErrorHandler((err, req, reply) => {
     const status = err.statusCode ?? 500;
     if (status >= 500) req.log.error(err);
-    const message = err instanceof UploadError ? err.message
-      : status === 429 ? 'Слишком много загрузок. Попробуйте позже.'
+    const message = err instanceof UploadError || err instanceof ChatError ? err.message
+      : status === 429 ? 'Слишком много запросов. Попробуйте позже.'
         : status === 404 ? 'Не найдено.' : status >= 500 ? 'Внутренняя ошибка сервера.' : 'Некорректный запрос.';
     reply.code(status).send({ error: message });
   });
@@ -86,7 +90,10 @@ export async function buildApp(config, { logger = false } = {}) {
     reply.header('Cache-Control', 'no-store');
     const { ownerHash, ...visible } = match;
     if (match.status === 'queued') visible.ahead = queue.position(match.id);
-    if (match.status === 'done') visible.clips = await clipExpiry(match.id);
+    if (match.status === 'done') {
+      visible.clips = await clipExpiry(match.id);
+      visible.assistant = assistant.enabled;
+    }
     return visible;
   });
 
@@ -103,11 +110,11 @@ export async function buildApp(config, { logger = false } = {}) {
     return { match, mistake };
   }
 
-  function requireOwner(req, match) {
+  function requireOwner(req, match, message = 'Менять видео может только тот, кто загрузил матч.') {
     const given = Buffer.from(hashKey(req.headers['x-owner-key'] ?? ''));
     const expected = Buffer.from(match.ownerHash ?? '');
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
-      throw new UploadError('Менять видео может только тот, кто загрузил матч.', 403);
+      throw new UploadError(message, 403);
     }
   }
 
@@ -140,6 +147,27 @@ export async function buildApp(config, { logger = false } = {}) {
     requireOwner(req, match);
     await fs.rm(store.clipPath(match.id, mistake.id), { force: true });
     return { clips: await clipExpiry(match.id) };
+  });
+
+  app.post('/api/matches/:id/chat', {
+    bodyLimit: 512 * 1024,
+    config: { rateLimit: { max: config.questionsPerHour, timeWindow: '1 hour' } },
+  }, async (req, reply) => {
+    const match = await store.get(req.params.id);
+    if (match?.status !== 'done') throw new ChatError('Матч не найден.', 404);
+    requireOwner(req, match, 'Задавать вопросы может только тот, кто загрузил матч.');
+    if (!assistant.enabled) throw new ChatError('Ассистент не настроен: не задан ключ API.', 503);
+    const messages = parseMessages(req.body);
+    assistant.reserve();
+
+    // Закрытая вкладка прерывает запрос к ИИ, чтобы не платить за ненужный ответ.
+    const abort = new AbortController();
+    reply.raw.once('close', () => abort.abort());
+    const lines = async function* () {
+      for await (const event of assistant.answer(match.result, messages, abort.signal)) yield `${JSON.stringify(event)}\n`;
+    };
+    reply.header('Cache-Control', 'no-store').type('application/x-ndjson; charset=utf-8');
+    return reply.send(Readable.from(lines()));
   });
 
   app.get('/terms', async (_req, reply) => {

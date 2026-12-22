@@ -21,6 +21,10 @@ export function loadConfig(env = process.env) {
     maxQueue: num('MAX_QUEUE', 20),
     uploadsPerHour: num('UPLOADS_PER_HOUR', 20),
     clipsPerHour: num('CLIPS_PER_HOUR', 60),
+    anthropicApiKey: env.ANTHROPIC_API_KEY?.trim() || null,
+    anthropicBaseUrl: env.ANTHROPIC_BASE_URL || undefined,
+    questionsPerHour: num('QUESTIONS_PER_HOUR', 30),
+    assistantDailyLimit: num('ASSISTANT_DAILY_LIMIT', 100),
     parseTimeoutMs: num('PARSE_TIMEOUT_SEC', 300) * 1000,
     // Включать только за своим обратным прокси, иначе клиент сможет подделать IP.
     trustProxy: env.TRUST_PROXY === '1',

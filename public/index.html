@@ -136,7 +136,7 @@
                     <button class="dash-tab active" data-tab="teams"><i class="fa-solid fa-people-group"></i> Игроки</button>
                     <button class="dash-tab" data-tab="rounds"><i class="fa-solid fa-timeline"></i> Раунды <span class="badge-count" id="roundCount"></span></button>
                     <button class="dash-tab" data-tab="mistakes"><i class="fa-solid fa-triangle-exclamation"></i> Ошибки <span class="badge-count" id="mistakeCount"></span></button>
-                    <button class="dash-tab" data-tab="coach"><i class="fa-solid fa-robot"></i> ИИ-тренер <span class="badge-count">скоро</span></button>
+                    <button class="dash-tab" data-tab="assistant"><i class="fa-solid fa-robot"></i> ИИ-ассистент</button>
                 </div>
 
                 <div id="tab-teams" class="dash-content-pane">
@@ -174,11 +174,15 @@
                     </div>
                 </div>
 
-                <div id="tab-coach" class="dash-content-pane" hidden>
-                    <div class="ai-recommendation-box">
-                        <h4><i class="fa-solid fa-robot"></i> ИИ-тренер в разработке</h4>
-                        <p>Он будет отвечать на вопросы по фактам этого матча. Пока смотрите советы на вкладке «Ошибки».</p>
+                <div id="tab-assistant" class="dash-content-pane" hidden>
+                    <div class="ai-chat-box">
+                        <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+                        <form class="chat-input-row" id="chatForm">
+                            <input type="text" id="chatInput" maxlength="1000" autocomplete="off" aria-label="Вопрос ассистенту" placeholder="Спросите об этом матче...">
+                            <button class="btn btn-primary" id="chatSend">Отправить</button>
+                        </form>
                     </div>
+                    <p class="chat-note">Вопросы и данные матча (ники, статистика, события) обрабатывает ИИ компании Anthropic. Ответы могут содержать ошибки. <a href="/terms">Подробнее</a></p>
                 </div>
             </div>
         </div>
@@ -205,8 +209,8 @@
                 </div>
                 <div class="feature-card">
                     <div class="feature-icon"><i class="fa-solid fa-robot"></i></div>
-                    <h3>ИИ-тренер — скоро</h3>
-                    <p>Вопросы по матчу и советы на основе реальных событий из демки.</p>
+                    <h3>ИИ-ассистент</h3>
+                    <p>Задавайте вопросы о своём матче и получайте ответы на основе событий из демки.</p>
                 </div>
             </div>
         </div>
