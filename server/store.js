@@ -15,6 +15,17 @@ export class Store {
     for (const dir of [this.matches, this.demos, this.clips]) await fs.mkdir(dir, { recursive: true });
   }
 
+  /** Сколько места занимают все данные сайта, в байтах. */
+  async usedBytes() {
+    let total = 0;
+    for (const dir of [this.matches, this.demos, this.clips]) {
+      for (const name of await fs.readdir(dir)) {
+        total += (await fs.stat(path.join(dir, name)).catch(() => null))?.size ?? 0;
+      }
+    }
+    return total;
+  }
+
   demoPath(id) {
     return path.join(this.demos, `${id}.dem`);
   }

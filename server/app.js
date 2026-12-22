@@ -45,7 +45,7 @@ export async function buildApp(config, { logger = false } = {}) {
 
   app.setErrorHandler((err, req, reply) => {
     const status = err.statusCode ?? 500;
-    if (status >= 500) req.log.error(err);
+    if (status >= 500 && !(err instanceof UploadError)) req.log.error(err);
     const message = err instanceof UploadError || err instanceof ChatError ? err.message
       : status === 429 ? 'Слишком много запросов. Попробуйте позже.'
         : status === 404 ? 'Не найдено.' : status >= 500 ? 'Внутренняя ошибка сервера.' : 'Некорректный запрос.';
@@ -54,12 +54,19 @@ export async function buildApp(config, { logger = false } = {}) {
 
   app.get('/api/health', async () => ({ ok: true, queue: queue.size }));
 
+  async function requireSpace() {
+    if (await store.usedBytes() >= config.maxStorageBytes) {
+      throw new UploadError('На сервере закончилось место. Попробуйте позже: старые файлы удаляются автоматически.', 507);
+    }
+  }
+
   let uploading = 0;
   app.post('/api/matches', {
     config: { rateLimit: { max: config.uploadsPerHour, timeWindow: '1 hour' } },
   }, async (req, reply) => {
     if (queue.size + uploading >= config.maxQueue) throw new UploadError('Очередь заполнена. Попробуйте через несколько минут.', 503);
     if (!req.isMultipart()) throw new UploadError('Отправьте файл .dem.');
+    await requireSpace();
     uploading++;
     try {
       const file = await req.file();
@@ -126,6 +133,7 @@ export async function buildApp(config, { logger = false } = {}) {
     const { match, mistake } = await findMistake(req);
     requireOwner(req, match);
     if (!req.isMultipart()) throw new UploadError('Отправьте видео MP4.');
+    await requireSpace();
     const file = await req.file({ limits: { fileSize: config.maxClipBytes } });
     if (!file) throw new UploadError('Файл не выбран.');
     // Старый клип заменяется, только когда новый загружен целиком.

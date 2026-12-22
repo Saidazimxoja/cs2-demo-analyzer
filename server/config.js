@@ -18,6 +18,7 @@ export function loadConfig(env = process.env) {
     dataDir: path.resolve(env.DATA_DIR || path.join(ROOT, 'data')),
     maxUploadBytes: num('MAX_UPLOAD_MB', 1024) * 1024 * 1024,
     maxClipBytes: num('MAX_CLIP_MB', 200) * 1024 * 1024,
+    maxStorageBytes: num('MAX_STORAGE_GB', 20) * 1024 ** 3,
     maxQueue: num('MAX_QUEUE', 20),
     uploadsPerHour: num('UPLOADS_PER_HOUR', 20),
     clipsPerHour: num('CLIPS_PER_HOUR', 60),

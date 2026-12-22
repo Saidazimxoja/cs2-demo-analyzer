@@ -58,6 +58,15 @@ test('слишком большой файл отклоняется', async (t) 
   assert.deepEqual(await demos(dir), []);
 });
 
+test('при заполненном хранилище загрузка отклоняется', async (t) => {
+  const { dir, post } = await setup(t, { maxStorageBytes: 10 });
+  await fs.writeFile(path.join(dir, 'clips', 'a.mp4'), 'x'.repeat(10));
+  const res = await post(`PBDEMS2\0${'x'.repeat(50)}`);
+  assert.equal(res.statusCode, 507);
+  assert.match(res.json().error, /закончилось место/);
+  assert.deepEqual(await demos(dir), []);
+});
+
 test('повреждённая демка завершается ошибкой и удаляется, сервер работает', async (t) => {
   const { app, dir, post, finished } = await setup(t);
   const res = await post(`PBDEMS2\0${'мусор'.repeat(50)}`);
