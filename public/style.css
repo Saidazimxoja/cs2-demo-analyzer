@@ -852,7 +852,15 @@ footer {
 .mistake-item { width: 100%; color: inherit; text-align: left; flex-shrink: 0; }
 .mistake-item p { margin-bottom: 0; }
 .mistake-badge.info { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
-#mistakeDetail { align-self: start; }
+#mistakeDetail { align-self: start; min-width: 0; }
+.clip-box { margin-bottom: 18px; }
+.clip-video, .clip-empty { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #000; display: block; }
+.clip-empty { display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; border: 1px dashed var(--border-color); color: var(--text-muted); font-size: 14px; }
+.clip-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.clip-controls a { text-decoration: none; }
+.clip-status { margin-top: 10px; }
+.clip-tag { float: right; font-size: 11px; font-weight: 600; color: var(--green); }
+.btn:disabled { opacity: 0.5; cursor: default; }
 #mistakeDetail p + p { margin-top: 12px; }
 .empty { color: var(--text-muted); font-size: 14px; }
 .terms { max-width: 800px; margin: 0 auto; padding: 40px 20px; line-height: 1.6; }

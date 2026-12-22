@@ -17,8 +17,10 @@ export function loadConfig(env = process.env) {
     host: env.HOST || '127.0.0.1',
     dataDir: path.resolve(env.DATA_DIR || path.join(ROOT, 'data')),
     maxUploadBytes: num('MAX_UPLOAD_MB', 1024) * 1024 * 1024,
+    maxClipBytes: num('MAX_CLIP_MB', 200) * 1024 * 1024,
     maxQueue: num('MAX_QUEUE', 20),
     uploadsPerHour: num('UPLOADS_PER_HOUR', 20),
+    clipsPerHour: num('CLIPS_PER_HOUR', 60),
     parseTimeoutMs: num('PARSE_TIMEOUT_SEC', 300) * 1000,
     // Включать только за своим обратным прокси, иначе клиент сможет подделать IP.
     trustProxy: env.TRUST_PROXY === '1',

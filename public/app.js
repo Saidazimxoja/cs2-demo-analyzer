@@ -13,8 +13,10 @@ const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '
 const mapTitle = (map) => (map ?? '').replace(/^(de|cs|ar)_/, '') || 'Карта';
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+let current = null;
 let report = null;
 let teamFilter = 'all';
+let openMistake = null;
 
 function scrollToSection(id) {
   $(id).scrollIntoView({ behavior: 'smooth' });
@@ -23,11 +25,14 @@ function scrollToSection(id) {
 /* ---------- Отчёт ---------- */
 
 function showTab(name) {
+  document.querySelector('.clip-video')?.pause();
   document.querySelectorAll('.dash-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('.dash-content-pane').forEach((p) => { p.hidden = p.id !== `tab-${name}`; });
 }
 
 function renderReport(match) {
+  current = match;
+  current.clips ??= {};
   report = match.result;
   teamFilter = 'all';
   const { teams, rounds, mistakes, players } = report;
@@ -103,7 +108,7 @@ function roundCard(r) {
     r.opening && el('p', '', `Первое убийство: ${name(r.opening.killer)} → ${name(r.opening.victim)} (${clock(r.opening.timeSec)})`));
 }
 
-function renderMistakes() {
+function renderMistakes(selectedId = null) {
   const id = $('playerSelect').value;
   const list = report.mistakes.filter((m) => !id || m.player === id);
   const player = (m) => report.players.find((p) => p.id === m.player);
@@ -121,12 +126,15 @@ function renderMistakes() {
       el('span', `mistake-badge ${style}`, `${label} • ${m.side}`),
       el('h4', '', `Раунд ${m.round} • ${player(m).name}`),
       el('p', '', m.title));
+    if (current.clips[m.id]) item.prepend(el('span', 'clip-tag', 'видео'));
     item.addEventListener('click', () => open(m, item));
     return item;
   });
   function open(m, item) {
+    openMistake = m.id;
     items.forEach((i) => i.classList.toggle('active', i === item));
     detail.replaceChildren(
+      clipBox(m),
       el('h4', '', m.title),
       el('p', '', [player(m).name, `раунд ${m.round}`, `${clock(m.timeSec)} от начала раунда`, m.place, `тик ${m.tick}`].filter(Boolean).join(' • ')),
       el('p', '', m.text),
@@ -134,7 +142,94 @@ function renderMistakes() {
       el('p', '', `Посмотреть в CS2: откройте демку и введите в консоли demo_gototick ${Math.max(0, m.tick - 320)}`));
   }
   $('mistakesList').replaceChildren(...items);
-  open(list[0], items[0]);
+  const index = Math.max(0, list.findIndex((m) => m.id === selectedId));
+  open(list[index], items[index]);
+}
+
+/* ---------- Видео к ошибке ---------- */
+
+const ownerKey = (id) => localStorage.getItem(`owner:${id}`);
+const clipUrl = (match, m) => `/api/matches/${match.id}/clips/${m.id}`;
+
+function clipBox(m) {
+  const match = current;
+  const canEdit = !match.sample && Boolean(ownerKey(match.id));
+  const expires = match.clips[m.id];
+  const status = el('p', 'clip-status');
+  status.setAttribute('role', 'status');
+  const box = el('div', 'clip-box');
+
+  if (expires) {
+    const video = el('video', 'clip-video');
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.src = `${clipUrl(match, m)}?v=${encodeURIComponent(expires)}`;
+    video.addEventListener('error', () => {
+      status.textContent = 'Браузер не смог открыть видео. Сохраните его в MP4 с кодеком H.264 и загрузите снова.';
+    });
+    const speeds = [0.25, 0.5, 1].map((rate) => {
+      const button = el('button', `team-filter-btn${rate === 1 ? ' active' : ''}`, `${String(rate).replace('.', ',')}×`);
+      button.addEventListener('click', () => {
+        video.playbackRate = rate;
+        speeds.forEach((b) => b.classList.toggle('active', b === button));
+      });
+      return button;
+    });
+    const download = el('a', 'team-filter-btn', 'Скачать MP4');
+    download.href = clipUrl(match, m);
+    download.download = `round-${m.round}-${m.id}.mp4`;
+    box.append(video, el('div', 'clip-controls', ...speeds, download));
+    status.textContent = `Видео хранится до ${new Date(expires).toLocaleDateString('ru-RU')}.`;
+  } else {
+    box.append(el('div', 'clip-empty', match.sample
+      ? 'Здесь будет видео момента. Загрузите свою демку, чтобы прикреплять клипы.'
+      : canEdit ? 'Запишите этот момент в CS2 и прикрепите видео MP4.' : 'Видео к этому моменту не прикреплено.'));
+  }
+
+  if (canEdit) {
+    const input = el('input', 'visually-hidden');
+    input.type = 'file';
+    input.accept = 'video/mp4,.mp4';
+    const pick = el('button', 'btn btn-primary', expires ? 'Заменить видео' : 'Прикрепить MP4');
+    const remove = expires && el('button', 'btn btn-outline', 'Удалить видео');
+    const run = async (action) => {
+      pick.disabled = true;
+      if (remove) remove.disabled = true;
+      try {
+        match.clips = (await action()).clips;
+        // Пока шла загрузка, пользователь мог открыть другую ошибку или матч.
+        if (current === match) renderMistakes(openMistake);
+      } catch (err) {
+        status.textContent = err.message;
+        pick.disabled = false;
+        if (remove) remove.disabled = false;
+      }
+    };
+    pick.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => {
+      const file = input.files[0];
+      input.value = '';
+      if (!file) return;
+      if (!/\.mp4$/i.test(file.name)) {
+        status.textContent = 'Нужен файл MP4.';
+        return;
+      }
+      run(() => sendFile(file, clipUrl(match, m), (p) => { status.textContent = `Загрузка видео: ${p}%`; }, ownerKey(match.id)));
+    });
+    remove?.addEventListener('click', () => {
+      if (!confirm('Удалить видео? Восстановить его не получится.')) return;
+      run(async () => {
+        const res = await fetch(clipUrl(match, m), { method: 'DELETE', headers: { 'X-Owner-Key': ownerKey(match.id) } });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error);
+        return body;
+      });
+    });
+    box.append(el('div', 'clip-controls', pick, remove, input));
+  }
+  box.append(status);
+  return box;
 }
 
 /* ---------- Загрузка ---------- */
@@ -156,17 +251,18 @@ function resetUpload(error) {
   $('uploadError').textContent = error ?? '';
 }
 
-function sendFile(file) {
+function sendFile(file, url, onProgress, key) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
-    form.append('demo', file);
+    form.append('file', file);
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/matches');
+    xhr.open('POST', url);
+    if (key) xhr.setRequestHeader('X-Owner-Key', key);
     xhr.responseType = 'json';
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) setUploading(`Загрузка ${file.name}`, Math.round((e.loaded / e.total) * 100));
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     };
-    xhr.onload = () => (xhr.status === 202 ? resolve(xhr.response) : reject(new Error(xhr.response?.error ?? 'Не удалось загрузить файл.')));
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve(xhr.response) : reject(new Error(xhr.response?.error ?? 'Не удалось загрузить файл.')));
     xhr.onerror = () => reject(new Error('Связь с сервером прервалась. Попробуйте ещё раз.'));
     xhr.send(form);
   });
@@ -196,7 +292,8 @@ async function upload(file) {
   busy = true;
   try {
     setUploading(`Загрузка ${file.name}`, 0);
-    const { id } = await sendFile(file);
+    const { id, ownerKey: key } = await sendFile(file, '/api/matches', (p) => setUploading(`Загрузка ${file.name}`, p));
+    localStorage.setItem(`owner:${id}`, key);
     history.pushState(null, '', `?match=${id}`);
     renderReport(await waitForMatch(id));
     resetUpload();
@@ -242,7 +339,7 @@ $('sampleBtn').addEventListener('click', async () => {
   await openSample();
   scrollToSection('dashboard');
 });
-$('playerSelect').addEventListener('change', renderMistakes);
+$('playerSelect').addEventListener('change', () => renderMistakes());
 $('fileInput').addEventListener('change', (e) => upload(e.target.files[0]));
 
 const dropzone = $('dropzone');

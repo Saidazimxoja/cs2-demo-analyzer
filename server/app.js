@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -10,7 +10,7 @@ import { ROOT } from './config.js';
 import { Store } from './store.js';
 import { AnalysisQueue } from './queue.js';
 import { cleanup } from './cleanup.js';
-import { saveDemo, UploadError } from './upload.js';
+import { saveClip, saveDemo, UploadError } from './upload.js';
 import { sampleMatch } from './sample.js';
 
 const CSP = [
@@ -20,6 +20,8 @@ const CSP = [
   "img-src 'self' data:",
   "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
 ].join('; ');
+
+const hashKey = (key) => createHash('sha256').update(String(key)).digest('hex');
 
 export async function buildApp(config, { logger = false } = {}) {
   const app = Fastify({ logger, trustProxy: config.trustProxy, requestTimeout: 0 });
@@ -42,7 +44,7 @@ export async function buildApp(config, { logger = false } = {}) {
     if (status >= 500) req.log.error(err);
     const message = err instanceof UploadError ? err.message
       : status === 429 ? 'Слишком много загрузок. Попробуйте позже.'
-        : status >= 500 ? 'Внутренняя ошибка сервера.' : 'Некорректный запрос.';
+        : status === 404 ? 'Не найдено.' : status >= 500 ? 'Внутренняя ошибка сервера.' : 'Некорректный запрос.';
     reply.code(status).send({ error: message });
   });
 
@@ -60,14 +62,16 @@ export async function buildApp(config, { logger = false } = {}) {
       if (!file) throw new UploadError('Файл не выбран.');
       const id = randomUUID();
       await saveDemo(file.file, store.demoPath(id));
+      // Ключ получает только загрузивший. На диске хранится лишь его хеш.
+      const ownerKey = randomBytes(24).toString('base64url');
       const match = {
-        id, status: 'queued',
+        id, status: 'queued', ownerHash: hashKey(ownerKey),
         fileName: path.basename(file.filename || 'demo.dem').slice(0, 200),
         createdAt: new Date().toISOString(),
       };
       await store.save(match);
       queue.push(match);
-      return reply.code(202).send({ id, status: match.status });
+      return reply.code(202).send({ id, status: match.status, ownerKey });
     } finally {
       uploading--;
     }
@@ -80,7 +84,62 @@ export async function buildApp(config, { logger = false } = {}) {
     const match = await store.get(req.params.id);
     if (!match) return reply.code(404).send({ error: 'Матч не найден.' });
     reply.header('Cache-Control', 'no-store');
-    return match.status === 'queued' ? { ...match, ahead: queue.position(match.id) } : match;
+    const { ownerHash, ...visible } = match;
+    if (match.status === 'queued') visible.ahead = queue.position(match.id);
+    if (match.status === 'done') visible.clips = await clipExpiry(match.id);
+    return visible;
+  });
+
+  /** Когда будет удалён каждый клип: { номер ошибки: дата }. */
+  async function clipExpiry(id) {
+    const clips = await store.listClips(id);
+    return Object.fromEntries(Object.entries(clips).map(([k, at]) => [k, new Date(at + config.clipTtlMs).toISOString()]));
+  }
+
+  async function findMistake(req) {
+    const match = await store.get(req.params.id);
+    const mistake = match?.result?.mistakes.find((m) => String(m.id) === req.params.mistakeId);
+    if (!mistake) throw new UploadError('Ошибка матча не найдена.', 404);
+    return { match, mistake };
+  }
+
+  function requireOwner(req, match) {
+    const given = Buffer.from(hashKey(req.headers['x-owner-key'] ?? ''));
+    const expected = Buffer.from(match.ownerHash ?? '');
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      throw new UploadError('Менять видео может только тот, кто загрузил матч.', 403);
+    }
+  }
+
+  const clipUrl = '/api/matches/:id/clips/:mistakeId';
+
+  app.post(clipUrl, {
+    config: { rateLimit: { max: config.clipsPerHour, timeWindow: '1 hour' } },
+  }, async (req, reply) => {
+    const { match, mistake } = await findMistake(req);
+    requireOwner(req, match);
+    if (!req.isMultipart()) throw new UploadError('Отправьте видео MP4.');
+    const file = await req.file({ limits: { fileSize: config.maxClipBytes } });
+    if (!file) throw new UploadError('Файл не выбран.');
+    // Старый клип заменяется, только когда новый загружен целиком.
+    const target = store.clipPath(match.id, mistake.id);
+    const temp = `${target}.${randomUUID()}.part`;
+    await saveClip(file.file, temp);
+    await fs.rename(temp, target);
+    return reply.code(201).send({ clips: await clipExpiry(match.id) });
+  });
+
+  app.get(clipUrl, async (req, reply) => {
+    const { match, mistake } = await findMistake(req);
+    reply.header('Cache-Control', 'no-store');
+    return reply.sendFile(store.clipName(match.id, mistake.id), store.clips, { cacheControl: false });
+  });
+
+  app.delete(clipUrl, async (req) => {
+    const { match, mistake } = await findMistake(req);
+    requireOwner(req, match);
+    await fs.rm(store.clipPath(match.id, mistake.id), { force: true });
+    return { clips: await clipExpiry(match.id) };
   });
 
   app.get('/terms', async (_req, reply) => {

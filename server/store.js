@@ -46,6 +46,26 @@ export class Store {
     return found.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
+  clipName(id, mistakeId) {
+    return `${id}_${mistakeId}.mp4`;
+  }
+
+  clipPath(id, mistakeId) {
+    return path.join(this.clips, this.clipName(id, mistakeId));
+  }
+
+  /** Время загрузки каждого клипа матча: { номер ошибки: мс }. */
+  async listClips(id) {
+    const clips = {};
+    for (const name of await fs.readdir(this.clips)) {
+      const mistakeId = name.startsWith(`${id}_`) && name.match(/_(\d+)\.mp4$/)?.[1];
+      if (!mistakeId) continue;
+      const stat = await fs.stat(path.join(this.clips, name)).catch(() => null);
+      if (stat) clips[mistakeId] = stat.mtimeMs;
+    }
+    return clips;
+  }
+
   async removeDemo(id) {
     await fs.rm(this.demoPath(id), { force: true });
   }

@@ -12,23 +12,32 @@ export class UploadError extends Error {
   }
 }
 
-function checkMagic(head) {
+function checkDemo(head) {
   if (head.equals(CS2_MAGIC)) return;
   if (head.equals(CSGO_MAGIC)) throw new UploadError('Это демка CS:GO. Поддерживаются только демки CS2.', 415);
   throw new UploadError('Это не демка CS2. Нужен распакованный файл .dem.', 415);
 }
 
+function checkMp4(head) {
+  if (head.toString('latin1', 4, 8) !== 'ftyp') throw new UploadError('Это не видео MP4.', 415);
+}
+
+export const saveDemo = (stream, target) => saveUpload(stream, target, checkDemo);
+export const saveClip = (stream, target) => saveUpload(stream, target, checkMp4);
+
+const HEAD_BYTES = 8;
+
 /** Пишет поток на диск и проверяет сигнатуру по первым байтам, не дожидаясь конца файла. */
-export async function saveDemo(stream, target) {
+async function saveUpload(stream, target, checkHead) {
   let head = Buffer.alloc(0);
   let checked = false;
   const check = new Transform({
     transform(chunk, _enc, done) {
       if (!checked) {
         head = Buffer.concat([head, chunk]);
-        if (head.length < CS2_MAGIC.length) return done();
+        if (head.length < HEAD_BYTES) return done();
         try {
-          checkMagic(head.subarray(0, CS2_MAGIC.length));
+          checkHead(head.subarray(0, HEAD_BYTES));
         } catch (err) {
           return done(err);
         }
