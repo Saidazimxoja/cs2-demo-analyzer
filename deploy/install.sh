@@ -43,16 +43,18 @@ fi
 
 say 'Устанавливаю системные пакеты'
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -yq ca-certificates curl gnupg xz-utils
+# Сразу после создания сервера apt бывает занят автообновлением: ждём до 10 минут.
+apt() { apt-get -o DPkg::Lock::Timeout=600 "$@"; }
+apt update -q
+apt install -yq ca-certificates curl gnupg xz-utils
 
 if ! command -v caddy >/dev/null; then
   say 'Устанавливаю Caddy (веб-сервер с HTTPS)'
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o /etc/apt/sources.list.d/caddy-stable.list
   chmod 644 /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
-  apt-get update -q
-  apt-get install -yq caddy
+  apt update -q
+  apt install -yq caddy
 fi
 
 say 'Устанавливаю Node.js 24'
