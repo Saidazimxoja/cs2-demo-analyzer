@@ -87,19 +87,6 @@ body {
     gap: 15px;
 }
 
-.free-badge-top {
-    background: rgba(16, 185, 129, 0.15);
-    color: var(--green);
-    border: 1px solid rgba(16, 185, 129, 0.3);
-    padding: 6px 14px;
-    border-radius: 20px;
-    font-size: 13px;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-}
-
 /* Кнопки */
 .btn {
     padding: 10px 20px;
@@ -884,7 +871,6 @@ footer {
 }
 
 @media(max-width: 700px) {
-    .free-badge-top { display: none; }
     .hero-content, .hero-preview { width: 100%; }
     .hero h1 { font-size: 40px; }
     .hero-buttons, .match-overview-card, .footer-content { flex-direction: column; align-items: stretch; gap: 15px; }
