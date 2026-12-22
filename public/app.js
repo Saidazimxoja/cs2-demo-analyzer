@@ -351,7 +351,17 @@ function resetUpload(error) {
   $('uploadError').textContent = error ?? '';
 }
 
-function sendFile(file, url, onProgress, key) {
+/** Показывает, остановлена ли загрузка на сервере. */
+async function checkPaused() {
+  const status = await fetch('/api/status').then((r) => r.json()).catch(() => null);
+  const paused = status?.uploadsPaused === true;
+  $('uploadPaused').hidden = !paused;
+  return paused;
+}
+
+async function sendFile(file, url, onProgress, key) {
+  // Проверка до отправки, чтобы не передавать большой файл впустую.
+  if (await checkPaused()) throw new Error('Загрузка временно остановлена. Попробуйте позже.');
   return new Promise((resolve, reject) => {
     const form = new FormData();
     form.append('file', file);
@@ -455,4 +465,5 @@ dropzone.addEventListener('drop', (e) => {
   upload(e.dataTransfer.files[0]);
 });
 window.addEventListener('popstate', openFromUrl);
+checkPaused();
 openFromUrl();

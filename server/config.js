@@ -12,6 +12,8 @@ export function loadConfig(env = process.env) {
     if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} должно быть положительным числом`);
     return value;
   };
+  const limitPercent = num('LIMIT_PERCENT', 80);
+  if (limitPercent > 100) throw new Error('LIMIT_PERCENT должно быть не больше 100');
   return {
     port: num('PORT', 3000),
     host: env.HOST || '127.0.0.1',
@@ -19,6 +21,13 @@ export function loadConfig(env = process.env) {
     maxUploadBytes: num('MAX_UPLOAD_MB', 1024) * 1024 * 1024,
     maxClipBytes: num('MAX_CLIP_MB', 200) * 1024 * 1024,
     maxStorageBytes: num('MAX_STORAGE_GB', 20) * 1024 ** 3,
+    // При этом проценте любого лимита загрузка останавливается.
+    limitPercent,
+    trafficLimitBytes: num('TRAFFIC_LIMIT_GB', 10_000) * 1e9,
+    telegramToken: env.TELEGRAM_BOT_TOKEN?.trim() || null,
+    telegramChatId: env.TELEGRAM_CHAT_ID?.trim() || null,
+    telegramUrl: env.TELEGRAM_API_URL || 'https://api.telegram.org',
+    limitCheckMs: 60 * 1000,
     maxQueue: num('MAX_QUEUE', 20),
     uploadsPerHour: num('UPLOADS_PER_HOUR', 20),
     clipsPerHour: num('CLIPS_PER_HOUR', 60),

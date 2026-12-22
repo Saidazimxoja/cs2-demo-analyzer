@@ -15,7 +15,7 @@ const HOUR = 3600 * 1000;
 async function setup(t, env = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cs2-'));
   const config = { ...loadConfig({ DATA_DIR: dir }), ...env };
-  const app = await buildApp(config);
+  const app = await buildApp(config, { limitReaders: { diskPercent: async () => 0 } });
   await app.ready();
   t.after(async () => {
     await app.close();

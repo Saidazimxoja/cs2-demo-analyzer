@@ -832,6 +832,7 @@ footer {
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .browse-link:has(+ *:focus-visible), .dropzone:focus-within { border-color: var(--accent-orange); }
 .file-hint a, .footer-link { color: var(--accent-orange); }
+.upload-paused { color: var(--accent-orange) !important; margin: 20px 0 0 !important; }
 .upload-error { color: var(--red) !important; margin: 20px 0 0 !important; }
 .ai-alert-box i.fa-circle-check { color: var(--green); }
 .avatar { display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-weight: 700; }

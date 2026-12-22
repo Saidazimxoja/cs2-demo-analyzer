@@ -13,6 +13,7 @@ import { AnalysisQueue } from './queue.js';
 import { cleanup } from './cleanup.js';
 import { saveClip, saveDemo, UploadError } from './upload.js';
 import { Assistant, ChatError, parseMessages } from './assistant.js';
+import { LimitMonitor } from './limits.js';
 import { sampleMatch } from './sample.js';
 
 const CSP = [
@@ -25,11 +26,14 @@ const CSP = [
 
 const hashKey = (key) => createHash('sha256').update(String(key)).digest('hex');
 
-export async function buildApp(config, { logger = false } = {}) {
+export async function buildApp(config, { logger = false, limitReaders } = {}) {
   const app = Fastify({ logger, trustProxy: config.trustProxy, requestTimeout: 0 });
   const store = new Store(config.dataDir);
   await store.init();
   const queue = new AnalysisQueue(store, config, app.log);
+
+  const limits = new LimitMonitor(store, config, app.log, limitReaders);
+  await limits.init();
 
   const assistant = new Assistant(config, app.log);
 
@@ -54,7 +58,13 @@ export async function buildApp(config, { logger = false } = {}) {
 
   app.get('/api/health', async () => ({ ok: true, queue: queue.size }));
 
+  app.get('/api/status', async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return { uploadsPaused: limits.paused };
+  });
+
   async function requireSpace() {
+    if (limits.paused) throw new UploadError('Загрузка временно остановлена: сервер почти заполнен. Готовые разборы доступны, попробуйте позже.', 503);
     if (await store.usedBytes() >= config.maxStorageBytes) {
       throw new UploadError('На сервере закончилось место. Попробуйте позже: старые файлы удаляются автоматически.', 507);
     }
@@ -185,15 +195,21 @@ export async function buildApp(config, { logger = false } = {}) {
   });
 
   const runCleanup = () => cleanup(store, config).catch((err) => app.log.error(err));
+  const checkLimits = () => limits.check().catch((err) => app.log.error(err));
   let timer;
+  let limitTimer;
   app.addHook('onReady', async () => {
     await queue.restore();
     await runCleanup();
     timer = setInterval(runCleanup, config.cleanupIntervalMs);
     timer.unref();
+    await checkLimits();
+    limitTimer = setInterval(checkLimits, config.limitCheckMs);
+    limitTimer.unref();
   });
   app.addHook('onClose', async () => {
     clearInterval(timer);
+    clearInterval(limitTimer);
     await queue.stop();
   });
 

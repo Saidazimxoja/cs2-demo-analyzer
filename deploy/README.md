@@ -93,6 +93,12 @@ sudo bash /opt/cs2-demo/deploy/update.sh
 sudo bash /opt/cs2-demo/deploy/install.sh --reconfigure
 ```
 
+Подключить предупреждения в Telegram. Скрипт спросит токен бота и ваш ID и пришлёт проверочное сообщение:
+
+```bash
+sudo bash /opt/cs2-demo/deploy/telegram.sh
+```
+
 Включить ИИ-ассистента: впишите ключ, сохраните (Ctrl+O, Enter, Ctrl+X) и перезапустите.
 
 ```bash
