@@ -64,7 +64,7 @@ export async function buildApp(config, { logger = false, limitReaders } = {}) {
   });
 
   async function requireSpace() {
-    if (limits.paused) throw new UploadError('Загрузка временно остановлена: сервер почти заполнен. Готовые разборы доступны, попробуйте позже.', 503);
+    if (limits.paused) throw new UploadError('Загрузка временно остановлена: достигнут лимит сервера. Готовые разборы доступны, попробуйте позже.', 503);
     if (await store.usedBytes() >= config.maxStorageBytes) {
       throw new UploadError('На сервере закончилось место. Попробуйте позже: старые файлы удаляются автоматически.', 507);
     }
