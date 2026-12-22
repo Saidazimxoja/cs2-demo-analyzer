@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Загрузите демку CS2 и получите статистику, раунды и ошибки всех 10 игроков.">
+    <title>CS2 DemoAI — Бесплатный разбор демок Counter-Strike 2 для обеих команд</title>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Teko:wght@500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <!-- Верхняя навигация -->
+    <header class="navbar">
+        <div class="logo">
+            <i class="fa-solid fa-crosshairs"></i>
+            <span>CS2<span>DEMO.AI</span></span>
+        </div>
+        <nav class="nav-links">
+            <a href="#hero" class="active">Главная</a>
+            <a href="#upload">Загрузить демку</a>
+            <a href="#dashboard">Демо-разбор</a>
+            <a href="#features">Возможности</a>
+        </nav>
+        <div class="nav-actions">
+            <span class="free-badge-top"><i class="fa-solid fa-gift"></i> 100% Бесплатно</span>
+            <button class="btn btn-primary" id="sampleBtn"><i class="fa-solid fa-play"></i> Пример матча</button>
+        </div>
+    </header>
+
+    <!-- Главный экран (Hero) -->
+    <section id="hero" class="hero">
+        <div class="hero-glow"></div>
+        <div class="hero-content">
+            <div class="badge"><i class="fa-solid fa-bolt"></i> Новый проект • Абсолютно бесплатно</div>
+            <h1>УМНЫЙ РАЗБОР ДЕМОК CS2 <br><span class="gradient-text">ДЛЯ ОБЕИХ КОМАНД</span></h1>
+            <p>Загрузите файл матча <code>.dem</code>. Сервис разберёт игру <strong>за атаку (T) и защиту (CT) для всех 10 игроков</strong>: статистика, экономика, раунды и ошибки с таймкодами.</p>
+
+            <div class="hero-buttons">
+                <button class="btn btn-primary btn-lg" data-scroll="upload">
+                    <i class="fa-solid fa-cloud-arrow-up"></i> Бесплатно разобрать демку
+                </button>
+                <button class="btn btn-outline btn-lg" data-scroll="dashboard">
+                    <i class="fa-solid fa-eye"></i> Смотреть пример разбора
+                </button>
+            </div>
+
+            <div class="hero-stats">
+                <div class="stat-item">
+                    <span class="stat-number">10 из 10</span>
+                    <span class="stat-label">Игроков в разборе</span>
+                </div>
+                <div class="stat-divider"></div>
+                <div class="stat-item">
+                    <span class="stat-number">0 ₽</span>
+                    <span class="stat-label">Стоимость в бета-тесте</span>
+                </div>
+                <div class="stat-divider"></div>
+                <div class="stat-item">
+                    <span class="stat-number">T & CT</span>
+                    <span class="stat-label">Обе стороны матча</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="hero-preview">
+            <div class="preview-card">
+                <div class="preview-header">
+                    <span class="dot red"></span>
+                    <span class="dot yellow"></span>
+                    <span class="dot green"></span>
+                    <span class="preview-title">match_report</span>
+                </div>
+                <div class="preview-body">
+                    <div class="match-mini-banner">
+                        <div class="team t">КОМАНДА A</div>
+                        <div class="score-vs">13 : 10</div>
+                        <div class="team ct">КОМАНДА B</div>
+                    </div>
+                    <div class="ai-alert-box">
+                        <i class="fa-solid fa-circle-check"></i>
+                        <div>
+                            <strong>Открытая бета:</strong>
+                            <p>Статистика и ошибки всех 10 игроков обеих команд.</p>
+                        </div>
+                    </div>
+                    <div class="video-mockup" data-scroll="dashboard">
+                        <i class="fa-solid fa-circle-play"></i>
+                        <span>Открыть полный разбор матча</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Секция загрузки демки -->
+    <section id="upload" class="upload-section">
+        <div class="container">
+            <div class="section-title">
+                <h2>ЗАГРУЗИТЕ DEMO-ФАЙЛ CS2 (БЕСПЛАТНО)</h2>
+                <p>Перетащите распакованный файл матча <code>.dem</code>. Разбор будет доступен по ссылке, списка публичных матчей нет.</p>
+            </div>
+
+            <div class="dropzone" id="dropzone">
+                <div id="dropzoneContent">
+                    <div class="upload-icon-pulse"><i class="fa-solid fa-file-arrow-up"></i></div>
+                    <h3>Перетащите файл .dem сюда</h3>
+                    <p>или <label for="fileInput" class="browse-link">выберите файл на компьютере</label></p>
+                    <input type="file" id="fileInput" class="visually-hidden" accept=".dem">
+                    <span class="file-hint">Демка удаляется через 48 часов. <a href="/terms">Правила хранения</a></span>
+                </div>
+                <div id="uploadingState" hidden>
+                    <h3 id="uploadStatusText" role="status">Загрузка...</h3>
+                    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+                    <span id="progressPercent"></span>
+                </div>
+                <p class="upload-error" id="uploadError" role="alert" hidden></p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Интерактивный дашборд / Отчет по матчу -->
+    <section id="dashboard" class="dashboard-section">
+        <div class="container">
+            <div class="section-title">
+                <h2>РАЗБОР МАТЧА</h2>
+                <p id="reportNote">Загрузка...</p>
+            </div>
+
+            <div id="report" hidden>
+                <div class="match-overview-card">
+                    <div class="match-map-info">
+                        <div class="map-badge" id="mapName"></div>
+                        <div class="match-meta-text" id="matchMeta"></div>
+                    </div>
+                    <div class="match-scoreboard" id="scoreboard"></div>
+                </div>
+
+                <div class="dash-tabs">
+                    <button class="dash-tab active" data-tab="teams"><i class="fa-solid fa-people-group"></i> Игроки</button>
+                    <button class="dash-tab" data-tab="rounds"><i class="fa-solid fa-timeline"></i> Раунды <span class="badge-count" id="roundCount"></span></button>
+                    <button class="dash-tab" data-tab="mistakes"><i class="fa-solid fa-triangle-exclamation"></i> Ошибки <span class="badge-count" id="mistakeCount"></span></button>
+                    <button class="dash-tab" data-tab="coach"><i class="fa-solid fa-robot"></i> ИИ-тренер <span class="badge-count">скоро</span></button>
+                </div>
+
+                <div id="tab-teams" class="dash-content-pane">
+                    <div class="team-filter-bar" id="teamFilter"></div>
+                    <div class="table-container">
+                        <table class="stats-table">
+                            <thead>
+                                <tr>
+                                    <th>Игрок</th><th>K / D / A</th>
+                                    <th title="Приближённый расчёт Rating 2.0">Рейтинг ≈2.0</th>
+                                    <th title="Средний урон за раунд">ADR</th>
+                                    <th title="Раунды с убийством, ассистом, выживанием или разменом">KAST</th>
+                                    <th title="Доля убийств в голову">HS</th>
+                                    <th title="Первые убийства и первые смерти в раунде">Открытия +/−</th>
+                                    <th>Ошибки</th>
+                                </tr>
+                            </thead>
+                            <tbody id="playersBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="tab-rounds" class="dash-content-pane" hidden>
+                    <div class="rounds-timeline-grid" id="roundsGrid"></div>
+                </div>
+
+                <div id="tab-mistakes" class="dash-content-pane" hidden>
+                    <div class="team-filter-bar">
+                        <label for="playerSelect">Игрок:</label>
+                        <select id="playerSelect"></select>
+                    </div>
+                    <div class="mistakes-layout">
+                        <div class="mistakes-list" id="mistakesList"></div>
+                        <div class="ai-recommendation-box" id="mistakeDetail"></div>
+                    </div>
+                </div>
+
+                <div id="tab-coach" class="dash-content-pane" hidden>
+                    <div class="ai-recommendation-box">
+                        <h4><i class="fa-solid fa-robot"></i> ИИ-тренер в разработке</h4>
+                        <p>Он будет отвечать на вопросы по фактам этого матча. Пока смотрите советы на вкладке «Ошибки».</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Особенности -->
+    <section id="features" class="features-section">
+        <div class="container">
+            <div class="section-title">
+                <h2>100% БЕСПЛАТНО ДЛЯ СТАРТА ПРОЕКТА</h2>
+                <p>Открытый бета-тест без платных подписок</p>
+            </div>
+
+            <div class="features-grid">
+                <div class="feature-card">
+                    <div class="feature-icon"><i class="fa-solid fa-people-group"></i></div>
+                    <h3>Обе команды в разборе</h3>
+                    <p>Анализ всех 10 игроков матча. Смотрите ошибки и сильные стороны как террористов (T), так и спецназа (CT).</p>
+                </div>
+                <div class="feature-card">
+                    <div class="feature-icon"><i class="fa-solid fa-video"></i></div>
+                    <h3>Клипы ошибок — скоро</h3>
+                    <p>Повтор ключевых моментов прямо в браузере и видео в MP4. Сейчас у каждой ошибки есть раунд и таймкод.</p>
+                </div>
+                <div class="feature-card">
+                    <div class="feature-icon"><i class="fa-solid fa-robot"></i></div>
+                    <h3>ИИ-тренер — скоро</h3>
+                    <p>Вопросы по матчу и советы на основе реальных событий из демки.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Футер -->
+    <footer>
+        <div class="container footer-content">
+            <div class="logo">
+                <i class="fa-solid fa-crosshairs"></i>
+                <span>CS2<span>DEMO.AI</span></span>
+            </div>
+            <p>© 2026 CS2 DemoAI Analyzer. Открытый бета-проект (100% бесплатно для всех команд).</p>
+            <a class="footer-link" href="/terms">Правила хранения файлов и данных</a>
+        </div>
+    </footer>
+
+    <script src="/app.js" type="module"></script>
+</body>
+</html>
