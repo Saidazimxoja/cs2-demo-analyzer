@@ -11,8 +11,20 @@ unset TMOUT 2>/dev/null || true
 [ "$(id -u)" = 0 ] || die 'запустите команду через sudo.'
 [ -n "${CONFIG:-}" ] || die 'сначала запустите oracle-create.sh --auto в Cloud Shell.'
 
-token=''; chat=''
-if [ -t 0 ]; then
+# Адрес с токеном передаётся через stdin, чтобы он не попал в список процессов.
+send_test() {
+  local answer
+  answer=$(printf 'url = "%s/bot%s/sendMessage"\n' "$API" "$token" | curl -sS --max-time 20 --config - --data-urlencode "chat_id=$chat" \
+    --data-urlencode 'text=🔎 CS2 DemoAI: ищу свободный сервер в Oracle. Напишу, когда найду.') || return 1
+  [[ "$answer" == *'"ok":true'* ]]
+}
+
+# Токен и ID можно передать переменными окружения, тогда вопросов не будет.
+token=${TELEGRAM_BOT_TOKEN:-}; chat=${TELEGRAM_CHAT_ID:-}
+if [ -n "$token" ]; then
+  [ -n "$chat" ] || die 'вместе с TELEGRAM_BOT_TOKEN нужен TELEGRAM_CHAT_ID.'
+  send_test || die 'проверочное сообщение в Telegram не отправилось: проверьте токен и ID.'
+elif [ -t 0 ]; then
   echo 'Куда сообщить, когда сервер найдётся? Нужен токен вашего бота (@BotFather, API Token) и ваш ID (@userinfobot).'
   while :; do
     read -rsp 'Токен (при вводе не виден, пустой = без сообщений): ' token || die 'ввод прервался.'; echo
@@ -20,10 +32,7 @@ if [ -t 0 ]; then
     [[ "$token" =~ ^[0-9]+:[A-Za-z0-9_-]{30,}$ ]] || { echo 'Это не похоже на токен.'; continue; }
     read -rp 'Ваш ID: ' chat || die 'ввод прервался.'
     [[ "$chat" =~ ^-?[0-9]+$ ]] || { echo 'ID состоит только из цифр.'; continue; }
-    # Адрес с токеном передаётся через stdin, чтобы он не попал в список процессов.
-    answer=$(printf 'url = "%s/bot%s/sendMessage"\n' "$API" "$token" | curl -sS --max-time 20 --config - --data-urlencode "chat_id=$chat" \
-      --data-urlencode 'text=🔎 CS2 DemoAI: ищу свободный сервер в Oracle. Напишу, когда найду.') || answer=''
-    case "$answer" in *'"ok":true'*) break ;; esac
+    if send_test; then break; fi
     echo 'Сообщение не отправилось. Проверьте токен и ID и нажмите Start в своём боте.'
   done
 fi
