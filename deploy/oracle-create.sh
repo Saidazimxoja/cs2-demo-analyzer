@@ -182,7 +182,8 @@ image=$(query compute image list --compartment-id "$OCI_TENANCY" --operating-sys
 [ -n "$image" ] || die 'не найден образ Ubuntu 24.04.'
 
 mkdir -p "$HOME/.ssh"
-[ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C "$NAME" -f "$KEY"
+# RSA: в Cloud Shell включён режим FIPS, и ключи ed25519 там запрещены.
+[ -f "$KEY.pub" ] || ssh-keygen -q -t rsa -b 4096 -N '' -C "$NAME" -f "$KEY"
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 auth=$(printf '\tbasic_auth {\n\t\tadmin %s\n\t}\n' "$hash" | base64 -w0)
