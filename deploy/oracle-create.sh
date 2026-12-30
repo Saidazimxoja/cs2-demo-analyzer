@@ -202,18 +202,27 @@ INIT
 
 zones=$(query iam availability-domain list --compartment-id "$OCI_TENANCY" | jq -r '.data[].name')
 instance=''
-for zone in $zones; do
-  echo "Пробую зону $zone"
-  if instance=$(oci --no-retry compute instance launch --compartment-id "$OCI_TENANCY" --availability-domain "$zone" --display-name "$NAME" \
-      --shape "$SHAPE" --shape-config "{\"ocpus\":$ocpu,\"memoryInGBs\":$memory}" --image-id "$image" --subnet-id "$subnet" \
-      --assign-public-ip true --boot-volume-size-in-gbs "$disk" --ssh-authorized-keys-file "$KEY.pub" \
-      --user-data-file "$work/init.sh" 2>"$work/error" | jq -r .data.id); then
-    break
+attempt=1
+while [ -z "$instance" ]; do
+  for zone in $zones; do
+    if instance=$(oci --no-retry compute instance launch --compartment-id "$OCI_TENANCY" --availability-domain "$zone" --display-name "$NAME" \
+        --shape "$SHAPE" --shape-config "{\"ocpus\":$ocpu,\"memoryInGBs\":$memory}" --image-id "$image" --subnet-id "$subnet" \
+        --assign-public-ip true --boot-volume-size-in-gbs "$disk" --ssh-authorized-keys-file "$KEY.pub" \
+        --user-data-file "$work/init.sh" 2>"$work/error" | jq -r .data.id) && [ -n "$instance" ]; then
+      break
+    fi
+    instance=''
+    # Ждём, только если нет мест или Oracle просит реже обращаться. Остальные ошибки повтор не исправит.
+    grep -qiE 'capacity|TooManyRequests' "$work/error" || { cat "$work/error" >&2; die 'Oracle отклонил создание сервера. Пришлите текст ошибки в чат.'; }
+  done
+  [ -z "$instance" ] || break
+  if [ "$attempt" = 1 ]; then
+    echo 'У Oracle сейчас нет свободных бесплатных серверов. Буду пробовать сам каждые 5 минут.'
+    echo 'Не закрывайте эту вкладку. Остановить: Ctrl+C. Потом команду можно запустить снова.'
   fi
-  instance=''
-  grep -qi 'capacity' "$work/error" || { cat "$work/error" >&2; die 'Oracle отклонил создание сервера. Пришлите текст ошибки в чат.'; }
-  echo 'Здесь сейчас нет свободных бесплатных серверов.'
+  echo "$(date +%H:%M) попытка $attempt: мест нет"
+  attempt=$((attempt + 1))
+  sleep "${RETRY_SECONDS:-300}"
 done
-[ -n "$instance" ] || die 'у Oracle сейчас нет свободных бесплатных серверов. Запустите скрипт ещё раз позже: через час или ночью.'
 
 show_address "$instance"
