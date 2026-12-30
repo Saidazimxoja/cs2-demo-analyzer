@@ -1,16 +1,27 @@
 #!/usr/bin/env bash
 # Создаёт в Oracle Cloud отдельный бесплатный сервер и ставит на него CS2 DemoAI.
-# Запускается в Cloud Shell. Адрес сайта можно передать первым параметром. Существующие серверы скрипт не меняет и ничего не удаляет.
+# Запускается в Cloud Shell. Существующие серверы скрипт не меняет и не удаляет.
+#   oracle-create.sh [адрес]          создать сервер, пока открыта вкладка
+#   oracle-create.sh --auto [адрес]   подготовить поиск места на другом вашем сервере
+#   oracle-create.sh --cleanup        убрать права и файлы, созданные для --auto
 set -euo pipefail
 
 NAME=cs2-demo
 SHAPE=VM.Standard.A1.Flex
 REPO=https://github.com/Saidazimxoja/cs2-demo-analyzer
+RAW=https://raw.githubusercontent.com/Saidazimxoja/cs2-demo-analyzer/${CS2_REF:-main}
+SEARCH=cs2-demo-search
 KEY="$HOME/.ssh/cs2-demo"
 # Бесплатный лимит Always Free на весь аккаунт.
 FREE_OCPU=2
 FREE_MEMORY=12
 FREE_DISK=200
+
+mode=create
+case "${1:-}" in
+  --auto) mode=auto; shift ;;
+  --cleanup) mode=cleanup; shift ;;
+esac
 
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nОстановлено: %s\n' "$*" >&2; exit 1; }
@@ -39,6 +50,20 @@ home=$(jq -r '.data[] | select(."is-home-region") | ."region-name"' <<<"$regions
 [ -n "$home" ] || die 'не удалось определить домашний регион.'
 export OCI_CLI_REGION=$home
 echo "Домашний регион: $home"
+
+search_id() { query iam "$1" list --compartment-id "$OCI_TENANCY" --name "$SEARCH" --all | jq -r 'first(.data[] | select(."lifecycle-state" == "ACTIVE") | .id) // empty'; }
+bucket_exists() { query os bucket list --compartment-id "$OCI_TENANCY" --all | jq -e --arg name "$SEARCH" 'any(.data[]; .name == $name)' >/dev/null; }
+
+if [ "$mode" = cleanup ]; then
+  say 'Убираю права и файлы автопоиска'
+  policy=$(search_id policy)
+  [ -z "$policy" ] || oci iam policy delete --policy-id "$policy" --force
+  group=$(search_id dynamic-group)
+  [ -z "$group" ] || oci iam dynamic-group delete --dynamic-group-id "$group" --force
+  ! bucket_exists || oci os bucket delete --bucket-name "$SEARCH" --empty --force
+  echo 'Готово. Серверы и сеть не тронуты.'
+  exit 0
+fi
 
 compartments=$(query iam compartment list --compartment-id "$OCI_TENANCY" --compartment-id-in-subtree true --access-level ACCESSIBLE --all) || die 'не удалось прочитать разделы аккаунта.'
 mapfile -t ids < <(jq -r '.data[] | select(."lifecycle-state" == "ACTIVE") | .id' <<<"$compartments")
@@ -143,7 +168,27 @@ cat <<TEXT
 Вместе с тем, что уже есть, это укладывается в бесплатный лимит.
 Существующие серверы не затрагиваются.
 TEXT
-ask 'Создать? Введите да: ' answer
+if [ "$mode" = auto ]; then
+  helpers=$(jq -c --arg home "$home" '[.[] | select(."lifecycle-state" == "RUNNING")]' <<<"$instances")
+  count=$(jq length <<<"$helpers")
+  [ "$count" -gt 0 ] || die 'в аккаунте нет работающего сервера, который мог бы искать место.'
+  number=1
+  if [ "$count" -gt 1 ]; then
+    jq -r 'to_entries[] | "  \(.key + 1). \(.value."display-name")"' <<<"$helpers"
+    ask 'Какой сервер будет искать место? Номер: ' number
+    [[ "$number" =~ ^[0-9]+$ ]] && [ "$number" -ge 1 ] && [ "$number" -le "$count" ] || die 'такого номера нет.'
+  fi
+  helper=$(jq -r ".[$((number - 1))].id" <<<"$helpers")
+  helper_name=$(jq -r ".[$((number - 1))].\"display-name\"" <<<"$helpers")
+  cat <<TEXT
+
+Место будет искать сервер $helper_name, каждые 5 минут. Для этого он получит права:
+  создавать и менять серверы и диски в новом разделе $NAME, но не в остальном аккаунте
+  подключать серверы к сетям аккаунта
+Убрать права потом можно этим же скриптом с параметром --cleanup.
+TEXT
+fi
+ask 'Продолжить? Введите да: ' answer
 case "$answer" in да|Да|ДА|yes|y) ;; *) die 'отменено, ничего не создано.' ;; esac
 
 # --- Сеть: при повторном запуске используется уже созданная ---
@@ -176,7 +221,7 @@ if [ -z "$subnet" ]; then
 fi
 
 # --- Сервер ---
-say 'Создаю сервер'
+say 'Готовлю сервер'
 image=$(query compute image list --compartment-id "$OCI_TENANCY" --operating-system 'Canonical Ubuntu' --operating-system-version '24.04' \
   --shape "$SHAPE" --sort-by TIMECREATED --sort-order DESC --all | jq -r '.data[0].id // empty')
 [ -n "$image" ] || die 'не найден образ Ubuntu 24.04.'
@@ -198,9 +243,62 @@ apt-get -o DPkg::Lock::Timeout=600 update -q
 apt-get -o DPkg::Lock::Timeout=600 install -yq git
 git clone $REPO /opt/cs2-demo
 bash /opt/cs2-demo/deploy/install.sh
+systemd-run --unit cs2-demo-dns --collect bash /opt/cs2-demo/deploy/wait-dns.sh
 INIT
 
 zones=$(query iam availability-domain list --compartment-id "$OCI_TENANCY" | jq -r '.data[].name')
+
+if [ "$mode" = auto ]; then
+  say 'Настраиваю права'
+  compartment=$(jq -r --arg name "$NAME" 'first(.data[] | select(.name == $name and ."lifecycle-state" == "ACTIVE") | .id) // empty' <<<"$compartments")
+  if [ -z "$compartment" ]; then
+    compartment=$(oci iam compartment create --compartment-id "$OCI_TENANCY" --name "$NAME" --description 'CS2 DemoAI' --wait-for-state ACTIVE | jq -r .data.id)
+  fi
+  rule="instance.id = '$helper'"
+  group=$(search_id dynamic-group)
+  if [ -z "$group" ]; then
+    oci iam dynamic-group create --name "$SEARCH" --description 'CS2 DemoAI: search for a free server' --matching-rule "$rule" >/dev/null
+  else
+    oci iam dynamic-group update --dynamic-group-id "$group" --matching-rule "$rule" --force >/dev/null
+  fi
+  statements=$(jq -nc --arg who "Allow dynamic-group $SEARCH to" --arg where "in compartment id $compartment" '[
+    "\($who) manage instance-family \($where)",
+    "\($who) use volume-family \($where)",
+    "\($who) use virtual-network-family in tenancy",
+    "\($who) read app-catalog-listing in tenancy"]')
+  policy=$(search_id policy)
+  if [ -n "$policy" ]; then oci iam policy delete --policy-id "$policy" --force; fi
+  # Новый раздел становится виден правилам не сразу.
+  for try in $(seq 12); do
+    if oci iam policy create --compartment-id "$OCI_TENANCY" --name "$SEARCH" --description 'CS2 DemoAI: search for a free server' \
+      --statements "$statements" >/dev/null 2>"$work/error"; then break; fi
+    [ "$try" -lt 12 ] || { cat "$work/error" >&2; die 'Oracle отклонил правила доступа. Пришлите текст ошибки в чат.'; }
+    sleep 10
+  done
+
+  say 'Готовлю команду для сервера'
+  config=$(jq -nc --arg region "$home" --arg compartment "$compartment" --arg name "$NAME" --arg domain "$domain" --arg shape "$SHAPE" \
+    --argjson ocpus "$ocpu" --argjson memory "$memory" --argjson disk "$disk" --arg image "$image" --arg subnet "$subnet" \
+    --arg zones "$zones" --rawfile key "$KEY.pub" --arg init "$(base64 -w0 "$work/init.sh")" \
+    '{region: $region, compartment: $compartment, name: $name, domain: $domain, shape: $shape, ocpus: $ocpus, memory: $memory, disk: $disk,
+      image: $image, subnet: $subnet, zones: ($zones | split("\n")), ssh_key: $key, user_data: $init}' | base64 -w0)
+  curl -fsSL "$RAW/deploy/autosearch.sh" -o "$work/autosearch.sh" || die 'не удалось скачать установщик автопоиска.'
+  { echo '#!/usr/bin/env bash'; echo "CONFIG=$config"; cat "$work/autosearch.sh"; } > "$work/package.sh"
+  bucket_exists || oci os bucket create --compartment-id "$OCI_TENANCY" --name "$SEARCH" --public-access-type NoPublicAccess >/dev/null
+  oci os object put --bucket-name "$SEARCH" --name setup.sh --file "$work/package.sh" --force >/dev/null 2>&1 || die 'не удалось сохранить файл в хранилище Oracle.'
+  link=$(oci os preauth-request create --bucket-name "$SEARCH" --name setup --object-name setup.sh --access-type ObjectRead \
+    --time-expires "$(date -u -d '+3 days' +%Y-%m-%dT%H:%M:%SZ)" | jq -r '.data."access-uri"')
+  cat <<TEXT
+
+==> Готово. Теперь войдите на сервер $helper_name и выполните там одну команду:
+
+curl -fsSL 'https://objectstorage.$home.oraclecloud.com$link' -o /tmp/cs2-search.sh && sudo bash /tmp/cs2-search.sh
+
+Ссылка действует 3 дня. Никому её не отправляйте.
+TEXT
+  exit 0
+fi
+
 instance=''
 attempt=1
 while [ -z "$instance" ]; do
